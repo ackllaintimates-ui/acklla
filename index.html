@@ -152,13 +152,19 @@ const NOTAS_PENDENTES=[{"id": "ajuste-estoque-0810", "auto": true, "titulo": "Aj
 const DEF_CFG={taxaCartao:0.11,markupGrupo:{Premium:2.3,'Básico':2,Infantil:2,Semijoia:2,Outro:2},arred:true,prazoBase:'vista',descontoMax:0.05,caixasPct:{Despesas:0.35,Reserva:0.30,'Pró-labore':0.25,Marketing:0.10},proLabore:0,mixCartao:0.5,saldoInicial:1264.94,taxa6x:0.07,taxaVista:0.035,multPix:1.9,multBase:2,mult6x:2.15,metaMin:1400,metaMes:3000,parcela:339.82,parcelasTotal:6,diasSumida:45,limitePrazo:300,maxParcelasPrazo:3,bonusIndicacao:10,diasPosVenda:3,acrescimoPrazo:0,linkCatalogo:'',reservaMin:300,despFixas:332.05,nfsImportadas:[],waBusiness:true,whatsLoja:'',instaLoja:''};
 const COLS=['produtos','clientes','vendas','encomendas','lancamentos','interacoes','contas'];
 const S={cfg:{...DEF_CFG},produtos:[],clientes:[],vendas:[],encomendas:[],lancamentos:[],interacoes:[],contas:[]};
-const APP_VERSAO='2026.11.18 (v24)';
+const APP_VERSAO='2026.12.07 (v25)';
 const CUSTO_NF={"l35": 89.9, "l25": 84.9, "l38": 49.9, "l14": 42.32, "l24": 72.9, "l09": 23.94, "l10": 44.9, "l12": 26.32, "l19": 30.03, "l04": 58.9, "l06": 49.9, "l08": 26.9, "l17": 38.9, "l13": 42.32, "l32": 39.9, "l36": 66.9, "l02": 68.9, "l07": 26.9, "l30": 39.9, "l26": 36.9, "l11": 26.32, "l01": 39.9, "l37": 104.9, "l15": 42.32, "l27": 36.9, "l03": 58.9, "l18": 30.03, "l20": 30.03, "l16": 88.9, "l05": 49.9, "l22": 63.9, "l34": 72.17, "l29": 46.9, "l28": 129.9, "l31": 39.9, "l21": 72.9, "l23": 72.9, "l33": 46.9};
 const WHATS_CLIENTES={};
 let DB=null, modo='local', tab='inicio', sub={ped:'Em aberto',pedPer:'Tudo',vender:'venda',estoque:'Todos',clientes:'Todas',crm:'Hoje',crmTag:''}, cart={itens:[],clienteId:'',pag:'PIX',desc:'',entrada:'',nparc:2,venc:''};
 const LSK='acklla-loja-v1';
 let _sujo=false,_gravando=false,_bkManual=false;
-function lsSave(){try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){if(!window._avisoLs){window._avisoLs=1;setTimeout(()=>alert('O celular não deixou salvar os dados ('+((e&&e.name)||e)+'). Faça Caixa > Enviar cópia e avise.'),800)}}_sujo=true}
+const IDBK=LSK+'-idb';
+function idbAbrir(){return new Promise((ok,er)=>{try{const q=indexedDB.open('acklla',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>ok(q.result);q.onerror=()=>er(q.error)}catch(e){er(e)}})}
+async function idbPut(k,v){const d=await idbAbrir();return new Promise((ok,er)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>er(t.error)})}
+async function idbGet(k){const d=await idbAbrir();return new Promise((ok,er)=>{const t=d.transaction('kv','readonly');const q=t.objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>er(q.error)})}
+let _idbT=null;
+function idbSalvarS(){clearTimeout(_idbT);_idbT=setTimeout(()=>{idbPut('S',JSON.stringify(S)).catch(e=>{if(!window._avisoLs){window._avisoLs=1;alert('O celular não deixou salvar os dados ('+((e&&e.name)||e)+'). Faça Caixa > Enviar cópia e avise.')}})},400)}
+function lsSave(){if(localStorage.getItem(IDBK)==='1'){idbSalvarS();_sujo=true;return}try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){try{localStorage.removeItem(LSK);localStorage.setItem(IDBK,'1')}catch(_){}idbSalvarS()}_sujo=true}
 function recuperarSeVazio(){try{if((S.clientes||[]).length||(S.vendas||[]).length||typeof BACKUP_EMBUTIDO==='undefined')return;const o=BACKUP_EMBUTIDO;COLS.forEach(c=>S[c]=Array.isArray(o[c])?JSON.parse(JSON.stringify(o[c])):[]);S.cfg={...DEF_CFG,...JSON.parse(JSON.stringify(o.cfg||{}))};migrar();lsSave();window._recuperou=true}catch(e){}}
 const TAMANHOS=['PP','P','M','G','GG','XG','EXG','Único'];
 const ordemTam=t=>{const i=TAMANHOS.indexOf(t);if(i>=0)return i;const a=/^aro\s*(\d+)/i.exec(t||'');return a?20+Number(a[1]):99};
@@ -312,7 +318,7 @@ const Nuvem=(()=>{
   return{entrar,criarConta,sair,painel,agora,iniciar,rotulo,enviarTudo,enfileirar,_estado:()=>({ok,ult,fila,ses:!!ses,erro,base})};
 })();
 
-async function boot(){lsLoad();recuperarSeVazio();_sujo=!!window._migrou;try{NOTAS_PENDENTES.filter(n=>false&&n.auto&&!(S.cfg.nfsImportadas||[]).includes(n.id)).forEach(n=>importarNota(n.id,true))}catch(e){}render();if(window._recuperou)setTimeout(()=>toast('Clientes, vendas e caixa recuperados do backup de 20/10'),600);setTimeout(()=>backupAuto(false),3000);try{Nuvem.iniciar()}catch(e){}setInterval(()=>{if(_sujo)backupAuto(false)},10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')backupAuto(false)})}
+async function boot(){if(localStorage.getItem(IDBK)==='1'){try{const r=await idbGet('S');if(r){const o=JSON.parse(r);Object.assign(S,o);S.cfg={...DEF_CFG,...(o.cfg||{})};migrar()}else{localStorage.removeItem(IDBK);lsLoad()}}catch(e){lsLoad()}}else lsLoad();recuperarSeVazio();_sujo=!!window._migrou;try{NOTAS_PENDENTES.filter(n=>false&&n.auto&&!(S.cfg.nfsImportadas||[]).includes(n.id)).forEach(n=>importarNota(n.id,true))}catch(e){}render();if(window._recuperou)setTimeout(()=>toast('Clientes, vendas e caixa recuperados do backup de 20/10'),600);setTimeout(()=>backupAuto(false),3000);try{Nuvem.iniciar()}catch(e){}setInterval(()=>{if(_sujo)backupAuto(false)},10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')backupAuto(false)})}
 
 /* ============ utilidades ============ */
 const brl=v=>(Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
